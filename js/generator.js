@@ -1,5 +1,5 @@
 // 定休日のお知らせ（A4縦・文字はモノクロ・ワンポイントだけカラー）を描く
-import { A4, BLACK, WHITE } from "./draw.js";
+import { A4, BLACK, WHITE } from "./draw.js?v=3";
 import { MOTIFS, MONTH_MOTIFS } from "./motifs.js";
 
 const [W, H] = A4;
@@ -40,13 +40,16 @@ export function describe(month, variant) {
 
 class Pen {
   constructor(c) { this.c = c; }
-  width(s, size, space = 0) { return this.c.m.width(s, size, space); }
-  text(cx, y, s, size, space = 0, bold = true, color = BLACK) {
+  width(s, size, space = 0, role = "body") { return this.c.width(s, size, space, role); }
+  // role: "head"＝見出し用の文字、"body"＝本文用の文字
+  // 太字の文字を使うときは輪郭で太らせない（c.fauxBold === false）
+  text(cx, y, s, size, space = 0, bold = true, color = BLACK, role = "body") {
     const c = this.c;
-    const w = this.width(s, size, space);
+    const w = this.width(s, size, space, role);
+    const faux = bold && c.fauxBold !== false;
     c.setFillColor(color);
-    if (bold) { c.setStrokeColor(color); c.setLineWidth(size * 0.035); }
-    c.text(cx - w / 2, y, s, size, space, bold ? 2 : 0);
+    if (faux) { c.setStrokeColor(color); c.setLineWidth(size * 0.035); }
+    c.text(cx - w / 2, y, s, size, space, faux ? 2 : 0, role);
     return w;
   }
   dashed(y, x1 = 75, x2 = null) {
@@ -63,8 +66,8 @@ class Pen {
   }
 }
 
-function fitSize(pen, lines, size, maxW, space) {
-  const widest = lines.length ? Math.max(...lines.map((s) => pen.width(s, size, space))) : 0;
+function fitSize(pen, lines, size, maxW, space, role = "body") {
+  const widest = lines.length ? Math.max(...lines.map((s) => pen.width(s, size, space, role))) : 0;
   return widest <= maxW ? size : size * maxW / widest;
 }
 
@@ -111,7 +114,7 @@ export function render(c, opts, variant = 0) {
   const extra = s < 1 ? 0 : Math.min((avail - base) / blocks.length, 26);
   let yCur = top - 22;
   const maxW = W - 150;
-  const dateSize = lines.length ? fitSize(pen, lines, 26 * s, maxW, 2) : 26 * s;
+  const dateSize = lines.length ? fitSize(pen, lines, 26 * s, maxW, 2, "head") : 26 * s;
 
   for (const [kind, h0] of blocks) {
     const h = h0 * s + extra, y0 = yCur, mid = y0 - h / 2;
@@ -122,12 +125,12 @@ export function render(c, opts, variant = 0) {
     } else if (kind === "title") {
       const title = `${m}月定休日`, size = 46 * s;
       if (lay === 1) {
-        const bw = pen.width(title, size, 5) + 70 * s;
+        const bw = pen.width(title, size, 5, "head") + 70 * s;
         c.setFillColor(BLACK);
         c.roundRect(cx - bw / 2, y0 - h + 6 * s, bw, h - 12 * s, 12, 0, 1);
-        pen.text(cx, mid - size * 0.34, title, size, 5, true, WHITE);
+        pen.text(cx, mid - size * 0.34, title, size, 5, true, WHITE, "head");
       } else {
-        pen.text(cx, mid - size * 0.2, title, size, 5);
+        pen.text(cx, mid - size * 0.2, title, size, 5, true, BLACK, "head");
         c.setStrokeColor(BLACK);
         c.setLineWidth(lay === 0 ? 2.2 : 1.2);
         const half = 175 * s + 20;
@@ -153,7 +156,7 @@ export function render(c, opts, variant = 0) {
       const innerTop = y0 - (lay === 2 ? 14 * s : 4 * s);
       let yy = innerTop - 26 * s;
       for (const line of (lines.length ? lines : ["（日付が選ばれていません）"])) {
-        pen.text(cx, yy, line, dateSize, 2);
+        pen.text(cx, yy, line, dateSize, 2, true, BLACK, "head");
         yy -= step;
       }
       pen.text(cx, yy - 2 * s, "お休みさせて頂きます。", 22 * s, 2);
@@ -167,8 +170,8 @@ export function render(c, opts, variant = 0) {
       for (const line of noteLines) { pen.text(cx, yy, line, size, 2); yy -= 34 * s; }
 
     } else if (kind === "shop") {
-      const size = fitSize(pen, [name], 40 * s, W - 140, 6);
-      pen.text(cx, y0 - h * 0.7, name, size, 6);
+      const size = fitSize(pen, [name], 40 * s, W - 140, 6, "head");
+      pen.text(cx, y0 - h * 0.7, name, size, 6, true, BLACK, "head");
 
     } else if (kind === "tel") {
       pen.text(cx, y0 - 22 * s, `TEL：${tel}`, 17 * s, 2);

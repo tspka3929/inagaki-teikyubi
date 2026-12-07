@@ -10,9 +10,10 @@ PC・スマホのどちらからでも、このURLを開くだけで使えます
 
 ## 使い方
 1. 店舗・年月を選ぶ（最初は **来月**）
-2. カレンダーで定休日を **タップ**（取り消しは **ダブルタップ**）
-3. プレビューを確認。気に入らなければ **「もう一度考えて」**（イラストと枠のデザインが変わる。「前の案」で戻れる）
-4. **「この内容で確定して配置」** を押す → ホームページに公開されます（反映まで1〜2分）
+2. カレンダーで定休日を **タップ**（取り消しは **もう一度タップ**）
+3. 「文字」で文字の雰囲気を選ぶ（A〜F。店ごとに、最後に選んだものを覚えます）
+4. プレビューを確認。気に入らなければ **「もう一度考えて」**（イラストと枠のデザインが変わる。「前の案」で戻れる）
+5. **「この内容で確定して配置」** を押す → ホームページに公開されます（反映まで1〜2分）
 
 ## 置き場所
 `inagaki-homepage` の `shops/teikyubi/<店舗>/<年>-<月>.pdf`
@@ -41,8 +42,23 @@ PC・スマホのどちらからでも、このURLを開くだけで使えます
 - `js/generator.js` お知らせの組版（デザイン3種）
 - `js/motifs.js` 季節のイラスト（月ごとに複数）
 - `js/draw.js` 描画（PDF用とプレビュー用）
+- `js/fonts.js` 選べる文字（A〜F）と読み込み先
 - `js/github.js` ホームページへの書き込み
 - `js/config.js` 店舗名・電話番号・置き場所
-- `fonts/ipag.ttf` IPAゴシック（ライセンスは `fonts/IPA-LICENSE.txt`）
+- `fonts/ipag.ttf` IPAゴシック（以前の文字。今は使っていません）
+
+## 文字（フォント）
+A〜F の文字は、どれも SIL Open Font License（無料・商用利用やPDFへの埋め込み可）です。
+Google Fonts の公開元（GitHub の google/fonts、版を固定）から、選んだときに読み込みます。
+初めて選んだときは数MB〜15MBほど読み込むため、少し時間がかかります（2回目からは速くなります）。
+
+| 案 | 見出し（○月定休日・日付・店名） | 本文 |
+|---|---|---|
+| A．やさしい丸ゴシック | Zen Maru Gothic Black | Zen Maru Gothic Bold |
+| B．ぽってり丸文字 | M PLUS Rounded 1c ExtraBold | M PLUS Rounded 1c Medium |
+| C．上品な明朝＋ゴシック | Shippori Mincho B1 ExtraBold | Zen Kaku Gothic New Medium |
+| D．力強い極太 | Dela Gothic One | Zen Kaku Gothic New Bold |
+| E．手書き風 | Klee One SemiBold | Zen Maru Gothic Bold |
+| F．老舗の明朝 | Zen Old Mincho Black | Zen Old Mincho Bold |
 
 PDFの作成には [pdf-lib](https://pdf-lib.js.org/) と [@pdf-lib/fontkit](https://github.com/Hopding/fontkit) を使っています。

@@ -58,7 +58,13 @@ function arcSegs(cx, cy, rx, ry, start, extent) {
 }
 
 export class Canvas {
-  constructor(sink, metrics) { this.s = sink; this.m = metrics; }
+  // metrics: 1つの Metrics、または { head: 見出し用, body: 本文用 }
+  constructor(sink, metrics) {
+    this.s = sink;
+    this.fonts = metrics instanceof Metrics || !metrics ? { head: metrics, body: metrics } : metrics;
+  }
+  get m() { return this.fonts.body; }
+  width(s, size, space = 0, role = "body") { return this.fonts[role].width(s, size, space); }
   saveState() { this.s.save(); }
   restoreState() { this.s.restore(); }
   translate(x, y) { this.s.cm(1, 0, 0, 1, x, y); }
@@ -100,7 +106,8 @@ export class Canvas {
     this.drawPath(p, stroke, fill);
   }
   // 文字（左端 x・ベースライン y）。mode 0=塗り、2=塗り＋縁取り（太字）
-  text(x, y, s, size, space, mode) { this.s.text(x, y, s, size, space, mode, this.m); }
+  // role: "head"（見出し）か "body"（本文）
+  text(x, y, s, size, space, mode, role = "body") { this.s.text(x, y, s, size, space, mode, this.fonts[role], role); }
 }
 
 // ---------------------------------------------------------------- PDF に書き出す
@@ -110,9 +117,17 @@ const num = (v) => {
 };
 
 export class PdfSink {
+  // font: pdf-lib のフォント1つ、または { head: 見出し用, body: 本文用 }
   constructor(PDFLib, page, font) {
-    this.P = PDFLib; this.page = page; this.font = font; this.ops = [];
-    this.key = page.node.newFontDictionary(font.name, font.ref);
+    this.P = PDFLib; this.page = page; this.ops = [];
+    const fonts = font.head ? font : { head: font, body: font };
+    const keys = new Map();
+    this.f = {};
+    for (const role of ["head", "body"]) {
+      const f = fonts[role];
+      if (!keys.has(f)) keys.set(f, page.node.newFontDictionary(f.name, f.ref));
+      this.f[role] = { font: f, key: keys.get(f) };
+    }
   }
   op(name, args = []) { this.ops.push(this.P.PDFOperator.of(name, args)); }
   save() { this.op("q"); }
@@ -130,13 +145,14 @@ export class PdfSink {
     }
   }
   paint(fill, stroke) { this.op(fill && stroke ? "B*" : fill ? "f*" : stroke ? "S" : "n"); }
-  text(x, y, s, size, space, mode) {
+  text(x, y, s, size, space, mode, metrics, role = "body") {
+    const f = this.f[role];
     this.op("BT");
-    this.op("Tf", [this.key, num(size)]);
+    this.op("Tf", [f.key, num(size)]);
     this.op("Tc", [num(space)]);
     this.op("Tr", [String(mode)]);
     this.op("Td", [num(x), num(y)]);
-    this.op("Tj", [this.font.encodeText(s)]);
+    this.op("Tj", [f.font.encodeText(s)]);
     this.op("ET");
   }
   flush() { this.page.pushOperators(...this.ops); this.ops = []; }
@@ -144,8 +160,10 @@ export class PdfSink {
 
 // ---------------------------------------------------------------- プレビュー画面（canvas）に描く
 export class CanvasSink {
+  // family: 文字の種類の名前1つ、または { head: 見出し用, body: 本文用 }
   constructor(ctx, pxPerPt, family) {
-    this.c = ctx; this.family = family;
+    this.c = ctx;
+    this.family = typeof family === "string" ? { head: family, body: family } : family;
     ctx.setTransform(pxPerPt, 0, 0, -pxPerPt, 0, A4[1] * pxPerPt);
     ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, A4[0], A4[1]);
     ctx.fillStyle = "#000"; ctx.strokeStyle = "#000"; ctx.lineWidth = 1; ctx.lineCap = "butt"; ctx.setLineDash([]);
@@ -173,11 +191,11 @@ export class CanvasSink {
     if (fill) this.c.fill("evenodd");
     if (stroke) this.c.stroke();
   }
-  text(x, y, s, size, space, mode, metrics) {
+  text(x, y, s, size, space, mode, metrics, role = "body") {
     const c = this.c;
     c.save();
     c.translate(x, y); c.scale(1, -1);
-    c.font = `${size}px "${this.family}"`;
+    c.font = `${size}px "${this.family[role]}"`;
     c.textBaseline = "alphabetic";
     let dx = 0;
     for (const ch of s) {

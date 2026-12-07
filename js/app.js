@@ -1,27 +1,68 @@
 // 画面の動き
-import { A4, Canvas, Metrics, PdfSink, CanvasSink } from "./draw.js";
-import { render, describe } from "./generator.js";
+import { A4, Canvas, Metrics, PdfSink, CanvasSink } from "./draw.js?v=3";
+import { render, describe } from "./generator.js?v=3";
 import { SHOPS, HOMEPAGE } from "./config.js";
 import { token, checkToken, putFile } from "./github.js";
+import { FONT_SETS, DEFAULT_FONT_SET, fontUrl } from "./fonts.js?v=3";
 
 const $ = (id) => document.getElementById(id);
 const WD = ["日", "月", "火", "水", "木", "金", "土"];
-const FAMILY = "TeikyubiGothic";
+const FONT_PREF = "inagaki-teikyubi-font"; // 店ごとに選んだ文字を覚えておく
 const state = { selected: new Set(), variant: 0, noteDirty: false, fontReady: false, timer: null, busy: false };
-let last = { d: null, t: 0 };
-let fontBytes = null, metrics = null;
+let fonts = null;      // 今の文字 { set, head: {key,bytes,metrics,family}, body: {…} }
+let fontWanted = "";   // 最後に選ばれた組み合わせ（読み込み中に選び直されたとき用）
+const fileCache = new Map(); // 文字のファイルごとに1回だけ読み込む
 const pad = (n) => String(n).padStart(2, "0");
 
 // ---------------------------------------------------------------- 文字（フォント）の準備
-async function loadFont() {
-  const r = await fetch("fonts/ipag.ttf");
-  if (!r.ok) throw new Error("日本語フォントを読み込めませんでした");
-  fontBytes = new Uint8Array(await r.arrayBuffer());
-  metrics = new Metrics(fontkit.create(fontBytes));
-  const face = new FontFace(FAMILY, fontBytes.slice().buffer);
-  await face.load();
-  document.fonts.add(face);
-  state.fontReady = true;
+function loadFile(key) {
+  if (!fileCache.has(key)) {
+    const p = (async () => {
+      const r = await fetch(fontUrl(key));
+      if (!r.ok) throw new Error("文字（フォント）を読み込めませんでした（" + r.status + "）");
+      const bytes = new Uint8Array(await r.arrayBuffer());
+      const family = "TK-" + key;
+      const face = new FontFace(family, bytes.slice().buffer);
+      await face.load();
+      document.fonts.add(face);
+      return { key, bytes, family, metrics: new Metrics(fontkit.create(bytes)) };
+    })();
+    p.catch(() => fileCache.delete(key)); // 失敗したら次に選んだときにやり直す
+    fileCache.set(key, p);
+  }
+  return fileCache.get(key);
+}
+
+const fontSet = (id) => FONT_SETS.find((f) => f.id === id) || FONT_SETS.find((f) => f.id === DEFAULT_FONT_SET);
+function savedFont(shopId) {
+  try { return JSON.parse(localStorage.getItem(FONT_PREF) || "{}")[shopId] || DEFAULT_FONT_SET; } catch { return DEFAULT_FONT_SET; }
+}
+function saveFont(shopId, id) {
+  try {
+    const all = JSON.parse(localStorage.getItem(FONT_PREF) || "{}");
+    all[shopId] = id; localStorage.setItem(FONT_PREF, JSON.stringify(all));
+  } catch { /* 保存できなくても使える */ }
+}
+
+async function useFont(id) {
+  const set = fontSet(id);
+  fontWanted = set.id;
+  $("font").value = set.id;
+  if (fonts && fonts.set.id === set.id) return;
+  state.fontReady = false; updateButtons();
+  $("msg").hidden = false;
+  $("msg").textContent = `「${set.label}」の文字を読み込んでいます…（初めて選んだときだけ、少し時間がかかります）`;
+  try {
+    const [head, body] = await Promise.all([loadFile(set.head), loadFile(set.body)]);
+    if (fontWanted !== set.id) return; // 読み込み中に別の文字が選ばれた
+    fonts = { set, head, body };
+    state.fontReady = true;
+    drawPreview(); updateButtons();
+  } catch (e) {
+    if (fontWanted !== set.id) return;
+    $("msg").hidden = false;
+    $("msg").textContent = "文字を読み込めませんでした。通信状態を確かめて、もう一度選んでください。\n" + e.message;
+  }
 }
 
 // ---------------------------------------------------------------- 入力
@@ -75,10 +116,9 @@ function renderCal() {
 }
 
 function tap(d) {
-  const now = Date.now();
-  const double = last.d === d && now - last.t < 380;
-  if (double) { state.selected.delete(d); last = { d: null, t: 0 }; }
-  else { state.selected.add(d); last = { d, t: now }; }
+  // タップするたびに「定休日にする／取り消す」を切り替える
+  if (state.selected.has(d)) state.selected.delete(d);
+  else state.selected.add(d);
   document.querySelector(`.cell[data-d="${d}"]`).classList.toggle("on", state.selected.has(d));
   renderChips();
   schedule();
@@ -108,13 +148,20 @@ function drawPreview() {
   const px = Math.min(1600, Math.round(cv.clientWidth * (window.devicePixelRatio || 1))) || 800;
   cv.width = px; cv.height = Math.round(px * A4[1] / A4[0]);
   const ctx = cv.getContext("2d");
-  const sink = new CanvasSink(ctx, px / A4[0], FAMILY);
-  render(new Canvas(sink, metrics), opts(), state.variant);
+  const sink = new CanvasSink(ctx, px / A4[0], { head: fonts.head.family, body: fonts.body.family });
+  render(textCanvas(sink), opts(), state.variant);
   const info = describe(ym().m, state.variant);
   $("design").textContent = `デザイン案 ${state.variant + 1}　${info.motif}／${info.layout}`;
   $("back").disabled = state.variant === 0;
   if (state.selected.size) $("msg").hidden = true;
   else { $("msg").hidden = false; $("msg").textContent = "カレンダーで定休日を選んでください。"; }
+}
+
+// 選んだ文字で描くための Canvas（太字の文字を使うので、輪郭で太らせない）
+function textCanvas(sink) {
+  const c = new Canvas(sink, { head: fonts.head.metrics, body: fonts.body.metrics });
+  c.fauxBold = false;
+  return c;
 }
 
 // ---------------------------------------------------------------- PDFを作る
@@ -123,10 +170,13 @@ async function buildPdf() {
   const o = opts();
   const doc = await PDFDocument.create();
   doc.registerFontkit(fontkit);
-  const font = await doc.embedFont(fontBytes, { subset: true });
+  const embedded = new Map(); // 見出しと本文が同じ文字なら1回だけ埋め込む
+  for (const f of [fonts.head, fonts.body]) {
+    if (!embedded.has(f.key)) embedded.set(f.key, await doc.embedFont(f.bytes, { subset: true }));
+  }
   const page = doc.addPage(A4);
-  const sink = new PdfSink(PDFLib, page, font);
-  render(new Canvas(sink, metrics), o, state.variant);
+  const sink = new PdfSink(PDFLib, page, { head: embedded.get(fonts.head.key), body: embedded.get(fonts.body.key) });
+  render(textCanvas(sink), o, state.variant);
   sink.flush();
   doc.setTitle(`${o.name} ${o.month}月定休日のお知らせ`);
   doc.setAuthor(o.name);
@@ -224,7 +274,7 @@ function clearKey() {
 
 // ---------------------------------------------------------------- はじめに
 function resetForNewMonth() {
-  state.selected.clear(); state.variant = 0; last = { d: null, t: 0 };
+  state.selected.clear(); state.variant = 0;
   $("result").className = "result";
   defaultNote(); renderCal(); schedule();
 }
@@ -244,11 +294,15 @@ function init() {
   }
   $("year").value = y; $("month").value = m;
   $("meta").textContent = `配置先: ${HOMEPAGE.owner}/${HOMEPAGE.repo}（${HOMEPAGE.branch}）`;
+  for (const f of FONT_SETS) {
+    const o = document.createElement("option"); o.value = f.id; o.textContent = f.label; $("font").appendChild(o);
+  }
   applyShop(); defaultNote(); renderCal(); renderKey();
 
   $("year").addEventListener("change", resetForNewMonth);
   $("month").addEventListener("change", resetForNewMonth);
-  $("shop").addEventListener("change", () => { applyShop(); schedule(); });
+  $("shop").addEventListener("change", () => { applyShop(); useFont(savedFont($("shop").value)); schedule(); });
+  $("font").addEventListener("change", () => { saveFont($("shop").value, $("font").value); useFont($("font").value); });
   $("note").addEventListener("input", () => { state.noteDirty = true; schedule(); });
   ["name", "tel", "telnote"].forEach((id) => $(id).addEventListener("input", schedule));
   $("think").addEventListener("click", () => { state.variant += 1; schedule(); });
@@ -259,8 +313,7 @@ function init() {
   $("tokClear").addEventListener("click", clearKey);
   let rt; window.addEventListener("resize", () => { clearTimeout(rt); rt = setTimeout(drawPreview, 200); });
 
-  loadFont().then(() => { drawPreview(); updateButtons(); })
-    .catch((e) => { $("msg").hidden = false; $("msg").textContent = "準備に失敗しました: " + e.message; });
+  useFont(savedFont($("shop").value));
 }
 
 init();
