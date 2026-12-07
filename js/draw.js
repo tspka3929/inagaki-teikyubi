@@ -24,6 +24,29 @@ export class Metrics {
     }
     return w;
   }
+  // 1文字の輪郭（フォントの単位、上が＋）を PDF の図形命令 [m/l/c/h, ...数値] の並びで返す
+  outline(ch) {
+    if (!this.paths) this.paths = new Map();
+    let ops = this.paths.get(ch);
+    if (ops === undefined) {
+      ops = [];
+      let x0 = 0, y0 = 0;
+      for (const g of this.f.layout(ch).glyphs) {
+        for (const { command, args } of g.path.commands) {
+          if (command === "moveTo") { ops.push(["m", ...args]); [x0, y0] = args; }
+          else if (command === "lineTo") { ops.push(["l", ...args]); [x0, y0] = args; }
+          else if (command === "quadraticCurveTo") {
+            const [qx, qy, x, y] = args;
+            ops.push(["c", x0 + 2 / 3 * (qx - x0), y0 + 2 / 3 * (qy - y0), x + 2 / 3 * (qx - x), y + 2 / 3 * (qy - y), x, y]);
+            x0 = x; y0 = y;
+          } else if (command === "bezierCurveTo") { ops.push(["c", ...args]); [x0, y0] = args.slice(4); }
+          else if (command === "closePath") ops.push(["h"]);
+        }
+      }
+      this.paths.set(ch, ops);
+    }
+    return ops;
+  }
   width(s, size, space = 0) {
     const chars = [...s];
     return chars.reduce((a, ch) => a + this.adv(ch) * size, 0) + space * Math.max(chars.length - 1, 0);
@@ -116,18 +139,11 @@ const num = (v) => {
   return (Object.is(r, -0) ? 0 : r).toString();
 };
 
+// 文字は「文字の形（輪郭）」をそのまま図形として描く。
+// フォントをPDFに埋め込む方式だと、一部の文字（部品を組み合わせて作る文字）が欠けることがあるため。
 export class PdfSink {
-  // font: pdf-lib のフォント1つ、または { head: 見出し用, body: 本文用 }
-  constructor(PDFLib, page, font) {
+  constructor(PDFLib, page) {
     this.P = PDFLib; this.page = page; this.ops = [];
-    const fonts = font.head ? font : { head: font, body: font };
-    const keys = new Map();
-    this.f = {};
-    for (const role of ["head", "body"]) {
-      const f = fonts[role];
-      if (!keys.has(f)) keys.set(f, page.node.newFontDictionary(f.name, f.ref));
-      this.f[role] = { font: f, key: keys.get(f) };
-    }
   }
   op(name, args = []) { this.ops.push(this.P.PDFOperator.of(name, args)); }
   save() { this.op("q"); }
@@ -145,15 +161,20 @@ export class PdfSink {
     }
   }
   paint(fill, stroke) { this.op(fill && stroke ? "B*" : fill ? "f*" : stroke ? "S" : "n"); }
-  text(x, y, s, size, space, mode, metrics, role = "body") {
-    const f = this.f[role];
-    this.op("BT");
-    this.op("Tf", [f.key, num(size)]);
-    this.op("Tc", [num(space)]);
-    this.op("Tr", [String(mode)]);
-    this.op("Td", [num(x), num(y)]);
-    this.op("Tj", [f.font.encodeText(s)]);
-    this.op("ET");
+  text(x, y, s, size, space, mode, metrics) {
+    const upm = metrics.f.unitsPerEm, k = size / upm;
+    let dx = 0;
+    for (const ch of s) {
+      const g = metrics.outline(ch);
+      if (g.length) {
+        this.op("q");
+        this.cm(k, 0, 0, k, x + dx, y);
+        for (const [c, ...a] of g) this.op(c, a.map(num));
+        if (mode === 2) { this.op("w", [num(upm * 0.035)]); this.op("B"); } else this.op("f");
+        this.op("Q");
+      }
+      dx += metrics.adv(ch) * size + space;
+    }
   }
   flush() { this.page.pushOperators(...this.ops); this.ops = []; }
 }

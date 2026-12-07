@@ -1,5 +1,5 @@
 // 定休日のお知らせ（A4縦・文字はモノクロ・ワンポイントだけカラー）を描く
-import { A4, BLACK, WHITE } from "./draw.js?v=3";
+import { A4, BLACK, WHITE } from "./draw.js?v=4";
 import { MOTIFS, MONTH_MOTIFS } from "./motifs.js";
 
 const [W, H] = A4;

@@ -1,6 +1,6 @@
 // 画面の動き
-import { A4, Canvas, Metrics, PdfSink, CanvasSink } from "./draw.js?v=3";
-import { render, describe } from "./generator.js?v=3";
+import { A4, Canvas, Metrics, PdfSink, CanvasSink } from "./draw.js?v=4";
+import { render, describe } from "./generator.js?v=4";
 import { SHOPS, HOMEPAGE } from "./config.js";
 import { token, checkToken, putFile } from "./github.js";
 import { FONT_SETS, DEFAULT_FONT_SET, fontUrl } from "./fonts.js?v=3";
@@ -169,13 +169,8 @@ async function buildPdf() {
   const { PDFDocument } = PDFLib;
   const o = opts();
   const doc = await PDFDocument.create();
-  doc.registerFontkit(fontkit);
-  const embedded = new Map(); // 見出しと本文が同じ文字なら1回だけ埋め込む
-  for (const f of [fonts.head, fonts.body]) {
-    if (!embedded.has(f.key)) embedded.set(f.key, await doc.embedFont(f.bytes, { subset: true }));
-  }
   const page = doc.addPage(A4);
-  const sink = new PdfSink(PDFLib, page, { head: embedded.get(fonts.head.key), body: embedded.get(fonts.body.key) });
+  const sink = new PdfSink(PDFLib, page); // 文字は輪郭の図形として描く（フォントは埋め込まない）
   render(textCanvas(sink), o, state.variant);
   sink.flush();
   doc.setTitle(`${o.name} ${o.month}月定休日のお知らせ`);
