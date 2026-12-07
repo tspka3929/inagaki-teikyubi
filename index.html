@@ -1,0 +1,163 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>定休日のお知らせ作成</title>
+<meta name="robots" content="noindex">
+<meta name="theme-color" content="#1c1a17">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="定休日">
+<style>
+:root{
+  --ink:#1c1a17; --sub:#6b645b; --line:#d9d2c6; --bg:#f6f2ea; --card:#fffdf8;
+  --accent:#b3261e; --ok:#1f7a3d;
+}
+*{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--bg);color:var(--ink);
+  font-family:"Hiragino Sans","Yu Gothic UI","Meiryo","Noto Sans JP",sans-serif;line-height:1.6}
+header{padding:14px 18px;background:var(--ink);color:#fff;display:flex;gap:12px;align-items:baseline;flex-wrap:wrap}
+header h1{margin:0;font-size:18px}
+header .meta{font-size:12px;opacity:.75}
+main{display:grid;grid-template-columns:minmax(300px,420px) 1fr;gap:18px;padding:18px;max-width:1200px;margin:0 auto}
+@media (max-width:820px){main{grid-template-columns:1fr;padding:12px}}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px}
+.card+.card{margin-top:14px}
+.card h2{margin:0 0 10px;font-size:14px;color:var(--sub);font-weight:600;letter-spacing:.04em}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:10px}
+select,input[type=text],input[type=password],textarea{font:inherit;font-size:16px;padding:9px 10px;border:1px solid var(--line);border-radius:9px;background:#fff;color:var(--ink);max-width:100%}
+textarea{width:100%;resize:vertical}
+label.f{display:block;font-size:12px;color:var(--sub);margin:8px 0 3px}
+button{font:inherit;cursor:pointer;border-radius:10px;border:1px solid var(--ink);background:#fff;color:var(--ink);padding:11px 14px;touch-action:manipulation}
+button:disabled{opacity:.4;cursor:not-allowed}
+button.primary{background:var(--ink);color:#fff;font-weight:600}
+button.think{background:#fff6dd;border-color:#c9a23a}
+button.small{padding:7px 10px;font-size:13px}
+.cal{width:100%;border-collapse:separate;border-spacing:4px;table-layout:fixed;user-select:none;-webkit-user-select:none}
+.cal th{font-size:12px;color:var(--sub);font-weight:600;padding:2px 0}
+.cal th:first-child,.cal td.sun .n{color:#c0392b}
+.cal th:last-child,.cal td.sat .n{color:#2457a6}
+.cal td{height:54px;padding:0}
+.cal .cell{width:100%;height:100%;display:flex;flex-direction:column;align-items:center;justify-content:center;
+  border:1px solid var(--line);border-radius:10px;background:#fff;cursor:pointer;touch-action:manipulation;font-size:17px}
+.cal .cell:active{transform:scale(.97)}
+.cal .cell.on{background:var(--ink);border-color:var(--ink)}
+.cal .cell.on .n{color:#fff!important}
+.cal .cell .tag{font-size:10px;color:#fff;display:none;margin-top:-2px}
+.cal .cell.on .tag{display:block}
+.hint{font-size:12.5px;color:var(--sub);margin:6px 0 0}
+.chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px;min-height:30px}
+.chip{background:var(--ink);color:#fff;border-radius:999px;padding:2px 10px;font-size:13px}
+.preview{display:flex;flex-direction:column;gap:10px}
+.pbar{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.pbar .design{font-size:13px;color:var(--sub);flex:1;min-width:160px}
+.frame{border:1px solid var(--line);border-radius:10px;background:#e9e4d9;padding:10px;position:relative}
+.frame canvas{display:block;width:100%;height:auto;aspect-ratio:595.28/841.89;background:#fff;box-shadow:0 2px 10px rgba(0,0,0,.12)}
+.frame .msg{position:absolute;inset:10px;display:flex;align-items:center;justify-content:center;text-align:center;padding:24px;color:var(--sub);background:rgba(233,228,217,.85)}
+.frame .msg[hidden]{display:none}
+.actions{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.result{margin-top:12px;padding:12px;border-radius:10px;font-size:14px;white-space:pre-wrap;display:none;word-break:break-all}
+.result.ok{display:block;background:#e7f4ea;border:1px solid #9ccfa8;color:#14502a}
+.result.ng{display:block;background:#fdeceb;border:1px solid #e6a29d;color:#7a1712}
+.result a{color:inherit}
+details summary{cursor:pointer;font-size:13px;color:var(--sub)}
+.dest{font-size:12.5px;color:var(--sub);word-break:break-all;margin:8px 0}
+.keystate{font-size:14px;margin:0 0 8px}
+.keystate.ok{color:var(--ok)}
+.keystate.ng{color:var(--accent)}
+.keybox ol{font-size:13px;color:var(--sub);padding-left:1.3em;margin:8px 0}
+.keybox input{width:100%}
+.keybox .row{margin-top:8px}
+.tokmsg{font-size:13px;margin:6px 0 0}
+</style>
+<script src="https://cdn.jsdelivr.net/npm/pdf-lib@1.17.1/dist/pdf-lib.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@pdf-lib/fontkit@1.1.1/dist/fontkit.umd.min.js"></script>
+<script type="module" src="js/app.js?v=1"></script>
+</head>
+<body>
+<header>
+  <h1>定休日のお知らせ作成</h1>
+  <span class="meta" id="meta">準備中…</span>
+</header>
+
+<main>
+  <div>
+    <section class="card">
+      <h2>① 店舗と年月</h2>
+      <div class="row">
+        <select id="shop" aria-label="店舗"></select>
+        <select id="year" aria-label="年"></select>
+        <select id="month" aria-label="月"></select>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2>② 定休日を選ぶ</h2>
+      <table class="cal" id="cal" aria-label="カレンダー"></table>
+      <p class="hint">タップ＝定休日にする　／　ダブルタップ＝取り消し</p>
+      <div class="chips" id="chips"></div>
+    </section>
+
+    <section class="card">
+      <h2>③ 追記・店舗情報</h2>
+      <label class="f" for="note">追記（枠で囲んで表示。空欄なら表示しません。最大3行）</label>
+      <textarea id="note" rows="2" placeholder="例）年末は、12/30まで営業"></textarea>
+      <details style="margin-top:10px">
+        <summary>店名・電話番号を変更する</summary>
+        <label class="f" for="name">店名</label><input type="text" id="name" style="width:100%">
+        <label class="f" for="tel">電話番号（空欄なら非表示）</label><input type="text" id="tel" style="width:100%">
+        <label class="f" for="telnote">電話番号の補足</label><input type="text" id="telnote" style="width:100%">
+      </details>
+    </section>
+
+  </div>
+
+  <div>
+    <section class="card preview">
+      <h2>④ 確認して確定</h2>
+      <div class="pbar">
+        <span class="design" id="design">デザイン案 1</span>
+        <button class="small" id="back" disabled>← 前の案</button>
+        <button class="think" id="think">🔄 もう一度考えて</button>
+      </div>
+      <div class="frame">
+        <canvas id="sheet" aria-label="定休日のお知らせのプレビュー"></canvas>
+        <div class="msg" id="msg">文字の準備をしています…（初回だけ少し時間がかかります）</div>
+      </div>
+      <div>
+        <div class="actions">
+          <button class="primary" id="publish" disabled>この内容で確定して配置</button>
+          <button class="small" id="openPdf" disabled>PDFを開いて確認</button>
+        </div>
+        <p class="dest" id="dest"></p>
+        <div class="result" id="result"></div>
+      </div>
+    </section>
+
+    <section class="card keybox">
+      <h2>⑤ この端末で確定できるようにする（鍵）</h2>
+      <p class="keystate" id="keystate"></p>
+      <details id="keydetails">
+        <summary>鍵を登録する／変更する</summary>
+        <ol>
+          <li>GitHub にログインし、<a href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener">新しい鍵（Fine-grained token）を作る画面</a>を開く</li>
+          <li>「Repository access」で <b>Only select repositories</b> → <b>inagaki-homepage</b> だけを選ぶ</li>
+          <li>「Permissions」の <b>Contents</b> を <b>Read and write</b> にする</li>
+          <li>「Generate token」を押し、表示された鍵（github_pat_…）をコピーして下に貼る</li>
+        </ol>
+        <input type="password" id="tok" autocomplete="off" spellcheck="false" placeholder="github_pat_…" aria-label="鍵">
+        <div class="row">
+          <button class="small" id="tokSave">確かめて登録</button>
+          <button class="small" id="tokClear">この端末から鍵を消す</button>
+        </div>
+        <p class="tokmsg" id="tokMsg"></p>
+      </details>
+    </section>
+  </div>
+</main>
+</body>
+</html>
