@@ -41,26 +41,62 @@ function toBase64(bytes) {
   return btoa(s);
 }
 
-// path にファイルを置く（すでにあれば上書き）
-export async function putFile(path, bytes, message) {
+const REPO = () => `${API}/repos/${HOMEPAGE.owner}/${HOMEPAGE.repo}`;
+// 読むだけなら鍵はなくてもよい（公開リポジトリ）。鍵があれば使う（回数制限がゆるくなる）
+function readHeaders(raw) {
+  const t = token.get();
+  const h = { Accept: raw ? "application/vnd.github.raw+json" : "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28" };
+  if (t) h.Authorization = "Bearer " + t;
+  return h;
+}
+
+// フォルダの中のファイル名の一覧（フォルダがなければ空）
+export async function listDir(path) {
+  const r = await fetch(`${REPO()}/contents/${path}?ref=${encodeURIComponent(HOMEPAGE.branch)}`, { headers: readHeaders(false), cache: "no-store" });
+  if (r.status === 404) return new Set();
+  if (!r.ok) throw new Error(`作成済みのお知らせを確かめられませんでした（${r.status}）`);
+  const j = await r.json();
+  return new Set((Array.isArray(j) ? j : []).map((f) => f.name));
+}
+
+// 文字のファイルを読む（なければ null）
+export async function readText(path) {
+  const r = await fetch(`${REPO()}/contents/${path}?ref=${encodeURIComponent(HOMEPAGE.branch)}`, { headers: readHeaders(true), cache: "no-store" });
+  if (r.status === 404) return null;
+  if (!r.ok) throw new Error(`作成済みのお知らせを読めませんでした（${r.status}）`);
+  return r.text();
+}
+
+// 複数のファイルを、1回の記録（コミット）でまとめて置く（すでにあれば上書き）
+// files: [{ path, bytes }]
+export async function putFiles(files, message) {
   const t = token.get();
   if (!t) throw new Error("この端末には鍵が登録されていません。");
-  const url = `${API}/repos/${HOMEPAGE.owner}/${HOMEPAGE.repo}/contents/${path}`;
-  const content = toBase64(bytes);
+  const H = { ...headers(t), "Content-Type": "application/json" };
+  const call = async (method, url, body) => {
+    const r = await fetch(REPO() + url, { method, headers: H, cache: "no-store", body: body && JSON.stringify(body) });
+    if (!r.ok) { const e = new Error(await errorText(r)); e.status = r.status; throw e; }
+    return r.json();
+  };
+  // 中身（blob）は先に作っておく
+  const blobs = [];
+  for (const f of files) blobs.push((await call("POST", "/git/blobs", { content: toBase64(f.bytes), encoding: "base64" })).sha);
   for (let attempt = 0; attempt < 2; attempt++) {
-    let sha;
-    const g = await fetch(`${url}?ref=${encodeURIComponent(HOMEPAGE.branch)}`, { headers: headers(t), cache: "no-store" });
-    if (g.ok) sha = (await g.json()).sha;
-    else if (g.status !== 404) throw new Error(await errorText(g));
-    const body = { message, content, branch: HOMEPAGE.branch };
-    if (sha) body.sha = sha;
-    const r = await fetch(url, { method: "PUT", headers: { ...headers(t), "Content-Type": "application/json" }, body: JSON.stringify(body) });
-    if (r.ok) {
-      const j = await r.json();
-      return { replaced: !!sha, commitUrl: j.commit && j.commit.html_url, fileUrl: HOMEPAGE.site + path };
+    const ref = await call("GET", `/git/ref/heads/${HOMEPAGE.branch}`);
+    const head = ref.object.sha;
+    const base = await call("GET", `/git/commits/${head}`);
+    const tree = await call("POST", "/git/trees", {
+      base_tree: base.tree.sha,
+      tree: files.map((f, i) => ({ path: f.path, mode: "100644", type: "blob", sha: blobs[i] })),
+    });
+    const commit = await call("POST", "/git/commits", { message, tree: tree.sha, parents: [head] });
+    try {
+      await call("PATCH", `/git/refs/heads/${HOMEPAGE.branch}`, { sha: commit.sha, force: false });
+      return { commitUrl: `https://github.com/${HOMEPAGE.owner}/${HOMEPAGE.repo}/commit/${commit.sha}` };
+    } catch (e) {
+      // 同時に誰かが更新した場合は、最新に重ねてもう一度だけ試す
+      if (e.status === 422 && attempt === 0) continue;
+      throw e;
     }
-    // 同時に誰かが更新した場合は、最新を確かめてもう一度だけ試す
-    if (r.status === 409 && attempt === 0) continue;
-    throw new Error(await errorText(r));
   }
 }
